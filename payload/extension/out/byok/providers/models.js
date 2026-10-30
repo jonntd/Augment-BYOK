@@ -48,7 +48,8 @@ async function fetchModelsWithFallback({ urls, headers, timeoutMs, abortSignal, 
     }
     const json = await resp.json().catch(() => null);
     const models = parseModelIds(json);
-    if (models.length) return models;
+    // 上游 API 返回顺序不可靠，统一按模型 ID 升序输出，保证配置面板与模型选择器顺序稳定。
+    if (models.length) return models.sort();
     throw new Error(`${label} 响应未包含可解析的 models 列表`);
   }
   throw new Error(`${label} 失败（404 或无可用结果），tried=${tried.length}`);
