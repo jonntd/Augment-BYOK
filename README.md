@@ -59,6 +59,7 @@
 - 快速检查（不依赖上游缓存）：`npm run check:fast`
 - 完整检查（需要缓存上游 VSIX）：`npm run upstream:analyze`（一次）→ `npm run check`
 - 构建：`npm run build:vsix`（产物：`dist/augment.vscode-augment.<upstreamVersion>-byok.<buildId>.vsix`）
+- 上游还原情报（客户端类继承链、`third_party_override` wire 契约、240 RPC API 面）：见 [UPSTREAM-INTEL-0.905.0.md](UPSTREAM-INTEL-0.905.0.md)
 
 ## 全量修改功能（对上游 VSIX 的“全量改动面”清单）
 
