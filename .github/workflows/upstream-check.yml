@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: upstream-check
@@ -88,3 +89,28 @@ jobs:
           delete-branch: true
           add-paths: |
             upstream.lock.json
+
+      # 锚点漂移预警：Upstream analyze / Build VSIX（= 全 patch dry-run）/ coverage 任一步
+      # 失败即意味着上游漂移或检查失败。自动开 issue（已存在同名 open issue 时改为追加评论，
+      # 避免每日重复开单）；修复 SOP 见 AGENTS.md 的 "Upstream Upgrade SOP"。
+      - name: Open drift alert issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="upstream-check: upstream drift / check failure detected"
+          number=$(gh issue list --state open --search "in:title $TITLE" --json number --jq '.[0].number')
+          body=$(printf '%s\n' \
+            "Automatic alert from the upstream-check scheduled run." \
+            "" \
+            "- Failed run: ${RUN_URL}" \
+            "- Likely cause: upstream anchor drift broke a patch, contracts, or the endpoint coverage fail-fast gate." \
+            "- Next steps: follow the Upstream Upgrade SOP in AGENTS.md (npm run upstream:analyze, then anchor fixes, contracts, build, smoke test)." \
+            "" \
+            "This issue is auto-managed: repeated failures append a comment here instead of opening duplicates.")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi
