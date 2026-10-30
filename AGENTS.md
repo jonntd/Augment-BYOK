@@ -224,6 +224,28 @@
 - `.github/workflows/build-release.yml` 与 `.github/workflows/upstream-check.yml` 复制了本地检查序列；改脚本名或新增必跑检查时，**两个 workflow 都要同步**。
 - 不要只改 package script 而不改 workflow，或只改 workflow 而不保留本地等价命令。
 
+## Upstream Upgrade SOP
+
+上游升级（lock 漂移自动 PR 或计划升级）固定走以下顺序；任何一步失败先停下定位，不要跳步：
+
+1. **分析 drift**：`npm run upstream:analyze` 生成 `.cache/reports/upstream-analysis.json`。
+   对比 endpoint 全集变化：非 LLM 端点新增/删除要手工同步 `ui/config-panel/webview/render/index.js` 的分组与 meanings（`gen:*` 不维护非 LLM 分组）。
+2. **定位锚点断点**：对最新解包产物逐个跑 `tools/patch/*.js`，或直接 `npm run check:contracts` 看 fail-fast 报错定位失配锚点；同时确认 patch 失败是"响亮失败"而不是静默 no-op（用 `replaceOnce`/`replaceOnceRegex`，不用裸 `.replace`）。
+3. **修复锚点（通配化模式）**：
+   - 压缩变量名一律用捕获组 `[A-Za-z_$][\w$]*`（注意 `*` 而非 `+`：单字符名 `e` 也要能匹配）；
+   - 替换文本必须用捕获名**重建**被 regex 吃掉的全部代码（包括尾部标点/括号/语句），否则会产出悬空逗号等语法错误；
+   - 注入代码硬依赖的标识符与字符串常量（命令 id、`"Authorization"` 之类语义锚）保持字面量，不要通配；
+   - 新 regex 先在原始解包产物上验证唯一匹配（matchAll=1），再落到 patch 文件，并补改名变体 fixture 测试；
+   - 字符串锚点已被上游移除的 patch（静默 no-op）在 patch 内注释标注版本与现象，保持跳过语义，不要顺手"恢复功能"（那是行为变更）。
+4. **验证**：`node --test test/patch-*.test.js test/callapi-shim-contract.test.js` →
+   `npm run check:payload-syntax && npm run check:codestyle` → `npm run check`（contracts 全绿）。
+5. **构建**：`npm run build:vsix`（lock sha256 校验通过，产物在 `dist/`，按版本号留存至少 2 个旧产物以便回滚安装）。
+6. **真实冒烟**（安装新 VSIX 后）：`/get-models` 拉取（验证排序）、`/chat-stream`（流式+重试）、配置导出→导入（secret 保留）、`npm run check:official-delegation -- --require-all`（7 个官方拼接端点全 hit）。
+7. **提交纪律**：lock 更新由脚本产生不要手改；锚点修复与测试分开独立提交，每个提交可单独 `git revert`。
+
+CI 侧：`upstream-check` workflow 每日自动跑同一链路（analyze + 全 patch 构建 = dry-run + coverage）；任一步失败会自动开
+`upstream-check: upstream drift / check failure detected` issue，已存在同名 open issue 时改为追加评论（幂等，不重复开单）。
+
 ## Module Rules
 
 | 路径 | 职责 | 必须复用 | 最低验证 | 禁止事项 |
