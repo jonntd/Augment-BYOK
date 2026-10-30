@@ -182,6 +182,7 @@ function main(argv = process.argv) {
     "out/byok/infra/util.js",
     "out/byok/infra/log.js",
     "out/byok/infra/log-redact.js",
+    "out/byok/infra/log-redact-rules.js",
     "out/byok/providers/openai/index.js",
     "out/byok/providers/chat-chunks-util.js",
     "out/byok/providers/openai/chat-completions-util.js",
