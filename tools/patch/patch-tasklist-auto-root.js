@@ -78,15 +78,16 @@ function patchTasklistAutoRoot(filePath) {
   // 4) reorganize_tasklist
   next = replaceOnceRegex(
     next,
-    /let\s+([A-Za-z_$][\w$]*)=r\.markdown;if\(!\1\)return\s*([A-Za-z_$][\w$]*)\("No markdown provided\."\);let\s+([A-Za-z_$][\w$]*)=this\._taskManager\.getRootTaskUuid\(([A-Za-z_$][\w$]*)\);if\(!\3\)return\s*\2\("No root task found\."\);/g,
+    /let\s+([A-Za-z_$][\w$]*)=([A-Za-z_$][\w$]*)\.markdown;if\(!\1\)return\s*([A-Za-z_$][\w$]*)\("No markdown provided\."\);let\s+([A-Za-z_$][\w$]*)=this\._taskManager\.getRootTaskUuid\(([A-Za-z_$][\w$]*)\);if\(!\4\)return\s*\3\("No root task found\."\);/g,
     (m) => {
       const label = "tasklist auto root: reorganize_tasklist";
       const markdownVar = requireCapture(m, 1, `${label} markdownVar`);
-      const errFnVar = requireCapture(m, 2, `${label} errFn`);
-      const rootVar = requireCapture(m, 3, `${label} rootVar`);
-      const convVar = requireCapture(m, 4, `${label} conversationId`);
+      const srcVar = requireCapture(m, 2, `${label} srcVar`);
+      const errFnVar = requireCapture(m, 3, `${label} errFn`);
+      const rootVar = requireCapture(m, 4, `${label} rootVar`);
+      const convVar = requireCapture(m, 5, `${label} conversationId`);
       return (
-        `let ${markdownVar}=r.markdown;if(!${markdownVar})return ${errFnVar}(\"No markdown provided.\");` +
+        `let ${markdownVar}=${srcVar}.markdown;if(!${markdownVar})return ${errFnVar}(\"No markdown provided.\");` +
         buildEnsureRootSnippet({ rootVar, conversationIdVar: convVar, errorFnVar: errFnVar })
       );
     },

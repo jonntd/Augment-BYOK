@@ -80,3 +80,29 @@ test("patchTasklistAutoRoot: no-ops when upstream already auto-creates task list
     assert.equal(out2, out1);
   });
 });
+
+// The reorganize anchor used to pin the markdown source ident literally
+// (`=r\.markdown`); upstream renames it between builds. The patch must
+// capture the source ident and rebuild the statement with it.
+test("patchTasklistAutoRoot: reorganize anchor survives renamed markdown source ident", () => {
+  withTempDir("augment-byok-task-auto-root-v3-", (dir) => {
+    const filePath = path.join(dir, "extension.js");
+    const src = [
+      `class TaskTool{`,
+      `  async call(a,b,c,d,e,f){try{let g=this._taskManager.getRootTaskUuid(f);if(!g)return it("No root task found.");return {plan:g}}catch{return it("x")}}`,
+      `  async handleBatchUpdate(a,b){let c=this._taskManager.getRootTaskUuid(a);if(!c)return it("No root task found.");return {plan:c}}`,
+      `  async handleBatchCreation(a,b){let c=this._taskManager.getRootTaskUuid(a);if(!c)return it("No root task found.");return {plan:c}}`,
+      `  async other(r,s){let m=w.markdown;if(!m)return it("No markdown provided.");let c=this._taskManager.getRootTaskUuid(s);if(!c)return it("No root task found.");return {plan:c}}`,
+      `}`
+    ].join("\n");
+    writeUtf8(filePath, src);
+
+    const r1 = patchTasklistAutoRoot(filePath);
+    assert.equal(r1.changed, true);
+    const out = readUtf8(filePath);
+    assert.ok(out.includes("__augment_byok_tasklist_auto_root_patched_v1"));
+    // The injected guard must reference the actual source ident, not a stale literal.
+    assert.ok(out.includes("let m=w.markdown;if(!m)return it(\"No markdown provided.\");"));
+    assert.ok(out.includes("await this._taskManager.createNewTaskList(s)"));
+  });
+});
