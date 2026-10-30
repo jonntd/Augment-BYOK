@@ -90,32 +90,48 @@ function resolveTriggerRatios(hs) {
   return { triggerRatio, targetRatio };
 }
 
-function computeTriggerDecision({ hs, triggerModel, totalWithExtraBytes, convId }) {
+// 窗口 target 预算推导出的尾部上限：tail + abridged 中段 + summary 输出 + 新 message 须能装进 target 预算
+function computeWindowTailCapChars({ hs, cwTokens, targetRatio, reserveBytes }) {
+  const targetCharsBudget = Math.floor(cwTokens * targetRatio) * 4;
+  const summaryOverhead =
+    (Number(hs.abridgedHistoryParams?.totalCharsLimit) || 0) + (Number(hs.maxTokens) || 0) * 4 + 4096;
+  return Math.max(0, targetCharsBudget - summaryOverhead - Math.max(0, Number(reserveBytes) || 0));
+}
+
+function computeTriggerDecision({ hs, triggerModel, totalWithExtraBytes, messageBytes, convId }) {
   const triggerOnHistorySizeBytes = Number(hs.triggerOnHistorySizeChars);
-  const baseDecision = { kind: "size", thresholdChars: triggerOnHistorySizeBytes, tailExcludeChars: hs.historyTailSizeCharsToExclude };
   const strategy = normalizeString(hs.triggerStrategy).toLowerCase();
-
-  if (strategy === "chars") return totalWithExtraBytes >= triggerOnHistorySizeBytes ? baseDecision : null;
-
   const cwTokens = resolveContextWindowTokens(hs, triggerModel);
+  const ratios = cwTokens ? resolveTriggerRatios(hs) : null;
+  const windowTailCapChars = cwTokens
+    ? computeWindowTailCapChars({ hs, cwTokens, targetRatio: ratios.targetRatio, reserveBytes: messageBytes })
+    : null;
+
+  const buildSizeDecision = () => ({
+    kind: "size",
+    thresholdChars: triggerOnHistorySizeBytes,
+    // 窗口已知时用窗口 target 预算封顶固定 tail 配置，避免小窗口/大 message 场景顶穿预算
+    tailExcludeChars:
+      windowTailCapChars != null
+        ? Math.min(hs.historyTailSizeCharsToExclude, windowTailCapChars)
+        : hs.historyTailSizeCharsToExclude
+  });
+
+  if (strategy === "chars") return totalWithExtraBytes >= triggerOnHistorySizeBytes ? buildSizeDecision() : null;
+
   if ((strategy === "ratio" || strategy === "auto") && cwTokens) {
     const approxTotalTokens = approxTokenCountFromByteLen(totalWithExtraBytes);
-    const ratio = cwTokens ? approxTotalTokens / cwTokens : 0;
-    const { triggerRatio, targetRatio } = resolveTriggerRatios(hs);
-    if (ratio < triggerRatio) return null;
-    const thresholdTokens = Math.ceil(cwTokens * triggerRatio);
-    const thresholdChars = thresholdTokens * 4;
-    const targetTokens = Math.floor(cwTokens * targetRatio);
-    const targetCharsBudget = targetTokens * 4;
-    const summaryOverhead = (Number(hs.abridgedHistoryParams?.totalCharsLimit) || 0) + (Number(hs.maxTokens) || 0) * 4 + 4096;
-    const tailExcludeChars = Math.max(0, targetCharsBudget - summaryOverhead);
+    const ratio = approxTotalTokens / cwTokens;
+    if (ratio < ratios.triggerRatio) return null;
+    const thresholdChars = Math.ceil(cwTokens * ratios.triggerRatio) * 4;
     debug(
-      `historySummary trigger ratio: conv=${convId} model=${normalizeString(triggerModel)} tokens≈${approxTotalTokens}/${cwTokens} ratio≈${ratio.toFixed(3)} trigger=${triggerRatio} target=${targetRatio}`
+      `historySummary trigger ratio: conv=${convId} model=${normalizeString(triggerModel)} tokens≈${approxTotalTokens}/${cwTokens} ratio≈${ratio.toFixed(3)} trigger=${ratios.triggerRatio} target=${ratios.targetRatio}`
     );
-    return { kind: "ratio", thresholdChars, tailExcludeChars };
+    // ratio 语义：tail 预算完全由窗口 target 推导（不与配置取 min），仅预留新 message 自身字节
+    return { kind: "ratio", thresholdChars, tailExcludeChars: windowTailCapChars };
   }
 
-  return totalWithExtraBytes >= triggerOnHistorySizeBytes ? baseDecision : null;
+  return totalWithExtraBytes >= triggerOnHistorySizeBytes ? buildSizeDecision() : null;
 }
 
 function buildFallbackSummaryText({ droppedHead, tail } = {}) {
@@ -260,10 +276,11 @@ async function maybeSummarizeAndCompactAugmentChatRequest({
   if (requestContainsSummary(req)) return false;
 
   const msg = asString(req?.message);
+  const messageBytes = utf8ByteLen(msg);
   const totalBytes = estimateHistorySizeBytes(history);
-  const totalWithExtraBytes = totalBytes + utf8ByteLen(msg) + estimateRequestExtraSizeBytes(req);
+  const totalWithExtraBytes = totalBytes + messageBytes + estimateRequestExtraSizeBytes(req);
   const triggerModel = normalizeString(requestedModel) || normalizeString(fallbackModel);
-  const decision = computeTriggerDecision({ hs, triggerModel, totalWithExtraBytes, convId });
+  const decision = computeTriggerDecision({ hs, triggerModel, totalWithExtraBytes, messageBytes, convId });
 
   if (decision) {
     const sel = computeTailSelection({ history, hs, decision });
