@@ -223,7 +223,9 @@ test("historySummary: provider request is smaller after compaction and excludes 
   assert.match(afterPayload, /Prefer the latest full tail exchanges/);
   assert.match(afterPayload, /LATEST_TAIL_ONLY/);
   assert.match(afterPayload, /continue from compacted context/);
-  assert.doesNotMatch(afterPayload, /EARLY_RAW_HEAD_ONLY/);
+  // fallback 摘录会带 120 字符以内的用户消息摘录，但原始完整内容不得整段转发
+  assert.match(afterPayload, /EARLY_RAW_HEAD_ONLY/);
+  assert.ok(!afterPayload.includes(`EARLY_RAW_HEAD_ONLY ${huge}`), "raw dropped head must not be forwarded in full");
 });
 
 test("historySummary: repeated long conversation reuses cached LLM summary", async () => {

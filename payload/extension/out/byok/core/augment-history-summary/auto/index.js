@@ -3,7 +3,13 @@
 const { debug } = require("../../../infra/log");
 const { normalizeString, utf8ByteLen } = require("../../../infra/util");
 const shared = require("../../augment-chat/shared");
-const { buildAbridgedHistoryText, exchangeRequestNodes, exchangeResponseNodes } = require("../abridged");
+const {
+  buildAbridgedHistoryText,
+  buildUserMessageWithAttachments,
+  exchangeRequestNodes,
+  exchangeResponseNodes,
+  middleTruncateWithEllipsis
+} = require("../abridged");
 const { REQUEST_NODE_HISTORY_SUMMARY } = require("../../augment-protocol");
 const {
   setHistorySummaryStorage,
@@ -134,14 +140,28 @@ function computeTriggerDecision({ hs, triggerModel, totalWithExtraBytes, message
   return totalWithExtraBytes >= triggerOnHistorySizeBytes ? buildSizeDecision() : null;
 }
 
+const FALLBACK_EXCERPT_MAX_EXCHANGES = 20;
+const FALLBACK_EXCERPT_CHARS = 120;
+
 function buildFallbackSummaryText({ droppedHead, tail } = {}) {
-  const dropped = Array.isArray(droppedHead) ? droppedHead.length : 0;
+  const source = Array.isArray(droppedHead) ? droppedHead : [];
+  const dropped = source.length;
   const kept = Array.isArray(tail) ? tail.length : 0;
-  return [
+  const lines = [
     `Context was compacted without an LLM summary (dropped_exchanges=${dropped} kept_exchanges=${kept}).`,
     "Use the abridged middle and full tail history below.",
     "Prefer the latest full tail exchanges when they conflict with older abridged or summarized context."
-  ].join(" ");
+  ];
+  // 无 LLM 摘要时附上被压缩交换的用户请求摘录（取最近的若干条），给后续轮次保留最小区分度
+  const excerptStart = Math.max(0, dropped - FALLBACK_EXCERPT_MAX_EXCHANGES);
+  for (let i = excerptStart; i < dropped; i++) {
+    const excerpt = middleTruncateWithEllipsis(buildUserMessageWithAttachments(source[i]), FALLBACK_EXCERPT_CHARS)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (excerpt) lines.push(`- ${excerpt}`);
+  }
+  if (excerptStart > 0) lines.push(`... ${excerptStart} earlier exchanges not listed.`);
+  return lines.join("\n");
 }
 
 async function resolveSummaryText({

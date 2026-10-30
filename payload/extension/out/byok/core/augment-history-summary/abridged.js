@@ -184,4 +184,10 @@ function buildAbridgedHistoryText(history, params, untilRequestId) {
   return { text: renderedRev.join("\n").trim(), droppedBeginning };
 }
 
-module.exports = { buildAbridgedHistoryText, exchangeRequestNodes, exchangeResponseNodes };
+module.exports = {
+  buildAbridgedHistoryText,
+  buildUserMessageWithAttachments,
+  exchangeRequestNodes,
+  exchangeResponseNodes,
+  middleTruncateWithEllipsis
+};

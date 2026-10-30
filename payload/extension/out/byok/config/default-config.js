@@ -26,6 +26,8 @@ function defaultConfig() {
       contextWindowTokensOverrides: { ...BUILTIN_CONTEXT_WINDOW_TOKENS_OVERRIDES },
       historyTailSizeCharsToExclude: 250000,
       minTailExchanges: 2,
+      // 0 = 条目不过期（由 boundaryRequestId + 尾部 request-id 哈希一致性校验兜底）；
+      // 容量上限 200 条并自动 prune，见 core/augment-history-summary/cache.js
       cacheTtlMs: 0,
       maxSummarizationInputChars: 250000,
       prompt: "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.\n\nInclude:\n- Current progress and key decisions made\n- Important context, constraints, or user preferences\n- What remains to be done (clear next steps)\n- Any critical data, examples, or references needed to continue\n\nBe concise, structured, and focused on helping the next LLM seamlessly continue the work.",
