@@ -44,6 +44,17 @@ function fixtureExtensionJs0905() {
   ].join("\n");
 }
 
+// Fully renamed minified locals: params (a,b) instead of (t,r), and body
+// idents (x,y,z) instead of (n,i,a). The structural skeleton must still match.
+function fixtureExtensionJsRenamedLocals() {
+  return [
+    `await Mg.awaitServerReadyOrThrow(6e4),await vYr(e);const t=await $U().getToken(),r=await Evt().retrieveClientDiscoveryTransportConfigs();`,
+    `async awaitInitialFoldersSynced(){for(;!this.initialFoldersSynced;)await mge(this._folderSyncedEmitter.event,this._pendingEventSubscriptions)}`,
+    `async findMissing(a,b){const x=await this.clientConfig.getConfig(),y=this.createRequestId(),z=[...a].sort();return await this.apiRetry.retryWithRetryAfter("find-missing",async()=>await this.callApi(y,x,"find-missing",{model:b,mem_object_names:z},E1r))}`,
+    `async findMissing(a){const x=this._configListener.config,y=this.createRequestId(),z=x.modelName,w=[...a].sort();return await this.apiRetry.retryWithRetryAfter("find-missing",async()=>await this.callApi(y,x,"find-missing",{model:z,mem_object_names:w},s=>this.toFindMissingResult(s)))}`,
+  ].join("\n");
+}
+
 function assertStandalonePatches(out) {
   // gRPC transports must come from the local Express gRPC server (not an empty
   // list) so webview sidecar services (rules/guidelines) can connect.
@@ -88,6 +99,13 @@ test("patchStandaloneMode: applies to 0.905.0 real shapes (Cxr/zv auth, single-c
   // Reload/300s anchors are silent no-ops on 0.905.0 shapes; must not corrupt output.
   assert.equal(out.includes("BYPASS RELOAD"), false);
   assert.equal(out.includes("BYPASS 300S WAIT"), false);
+});
+
+test("patchStandaloneMode: findMissing anchors survive fully renamed minified locals", () => {
+  const out = patchStandaloneMode(fixtureExtensionJsRenamedLocals());
+  assert.equal((out.match(/BYPASS FIND MISSING/g) || []).length, 2);
+  assert.ok(out.includes("BYOK GRPC LOCAL"));
+  assert.equal(out.includes('retryWithRetryAfter("find-missing"'), false);
 });
 
 test("patchStandaloneMode: applies against cached upstream extension.js when present", () => {
