@@ -29,13 +29,21 @@ esbuild scope-hoist 主体（`extension/out/extension.js` 反编译后）中还�
 
 `getBringYourOwnKey`（`entry.js:204533`）读取 `config.byok.{anthropic,openai,bedrock,bedrock_openai}` 并经模型注册表（`R0r`）解析 payload。0.905.0 的原生 BYOK 是上游自有机制；本仓库的 BYOK 路由（`core/router.js`）与其并存。后续升级若上游扩展 `config.byok` 字段，注意区分两条链路的配置来源。
 
-## 四、官方 gRPC/HTTP API 面（240 RPC / 736 message / 67 enum）
+## 四、官方 gRPC/HTTP API 面（240 RPC / 765 message / 67 enum）→ TypeScript 类型
 
-从 `QD.js` 模块的 base64 `FileDescriptorProto` 解出 `services/api_proxy/public_api.proto`（package `public_api`）：
+从 `QD.js` 模块的 base64 `FileDescriptorProto` 解出 `services/api_proxy/public_api.proto`（package `public_api`），并直接生成为 TypeScript 声明：
 
-- `service Augment`：**240 个 RPC**（`Chat`/`ChatStream`/`Completion`/`GetModels`/`CheckpointBlobs`/`GenerateCommitMessageStream`/`PromptEnhancer`…），全量清单见本仓库签出的 `augment-public-api.proto-surface.txt`（随本文一同提交）。
+- **[`upstream-intel/public_api.d.ts`](upstream-intel/public_api.d.ts)** —— 描述符→TS 生成器产物：**765 个 message / 2459 个字段 / 67 个 enum / 240 个 RPC**（含 repeated/oneof/proto3 optional/map 内联/server-streaming 标注，字段编号注释保留）。字段名与类型是从描述符 wire 解码的**权威信息**，不是推断。
+- 已验证：反编译出的 `/chat` JSON body 与 `ChatRequest` 逐字段吻合 —— 即 HTTP 端点 body 就是 proto message 的 JSON 序列化，这套类型可直接用于端点 body 的类型化。
+- **[`upstream-intel/augment-client.d.ts`](upstream-intel/augment-client.d.ts)** —— 手工整理的客户端面类型（`callApi`/`callApiStream` 位置参数契约、`ThirdPartyOverrideInput/Wire`、`UpstreamByokConfig`、`CallApiInput`），每个成员标注还原证据行号；shim 契约未钉死的位置刻意保持 `unknown`，不做无证据填充。
+- 文本版速览清单仍保留在 [`augment-public-api.proto-surface.txt`](augment-public-api.proto-surface.txt)。
 - 67 个 enum 中值得注意：`ChatStopReason`、`ToolSafety`、`CostAnalyticsByokStatus`（上游分析后端已有 BYOK 维度）、`SecretScope`。
 - **proto 仍声明 `Edit` / `SmartPasteStream` / `PromptEnhancer` 等 RPC，但客户端不再发起这些端点** —— 与本仓库 stale-endpoint 契约（客户端字符串层面禁恢复）不矛盾。
+
+### TS 还原的边界（诚实声明）
+
+- **可真实还原**：proto 描述符内的类型结构（上面两份 `.d.ts`）；这是编译进产物的二进制类型信息。
+- **不可还原**：9.5k 个反编译 JS 模块的"原始 TS"。局部变量名在压缩时丢失、类型注解在编译时擦除、注释不进产物；对它们批量加类型只会产出貌似源码的编造。需要可读性时用 `.cache/rea-recovered/` 的反编译 JS + 符号索引（`entry-hoisted.symbols.txt`），需要类型时用 `upstream-intel/` 的两份声明文件。
 
 ## 五、0.905.0 锚点漂移验证（两路独立确认）
 
