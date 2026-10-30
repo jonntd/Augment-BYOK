@@ -8,6 +8,7 @@ const { extractErrorMessageFromJson } = require("../request-util");
 const { rawResponseNode, makeBackChatChunk } = require("../../core/augment-protocol");
 const { buildToolUseChunks, buildTokenUsageChunk, buildFinalChatChunk } = require("../chat-chunks-util");
 const { fetchGeminiWithFallbacks } = require("./request");
+const { withStreamStartRetry } = require("../stream-retry");
 const {
   sanitizeToolHint,
   normalizeFunctionCallArgsToJsonString,
@@ -38,7 +39,7 @@ async function geminiCompleteText({ baseUrl, apiKey, model, systemInstruction, c
   return text;
 }
 
-async function* geminiStreamTextDeltas({ baseUrl, apiKey, model, systemInstruction, contents, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
+async function* geminiStreamTextDeltasImpl({ baseUrl, apiKey, model, systemInstruction, contents, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
   const resp = await fetchGeminiWithFallbacks({
     baseUrl,
     apiKey,
@@ -96,7 +97,7 @@ async function* geminiStreamTextDeltas({ baseUrl, apiKey, model, systemInstructi
   }
 }
 
-async function* geminiChatStreamChunks({ baseUrl, apiKey, model, systemInstruction, contents, tools, timeoutMs, abortSignal, extraHeaders, requestDefaults, toolMetaByName, supportToolUseStart, nodeIdStart }) {
+async function* geminiChatStreamChunksImpl({ baseUrl, apiKey, model, systemInstruction, contents, tools, timeoutMs, abortSignal, extraHeaders, requestDefaults, toolMetaByName, supportToolUseStart, nodeIdStart }) {
   const getToolMeta = makeToolMetaGetter(toolMetaByName);
 
   const resp = await fetchGeminiWithFallbacks({
@@ -235,6 +236,16 @@ async function* geminiChatStreamChunks({ baseUrl, apiKey, model, systemInstructi
   const endedCleanly = Boolean(sse.stats.doneSeen) || stopReasonSeen === true;
   const final = buildFinalChatChunk({ nodeId, stopReasonSeen, stopReason, sawToolUse, endedCleanly });
   yield final.chunk;
+}
+
+// 文本 delta 流入口（/completion 等）：同样的起步瞬态网络错误保护。
+async function* geminiStreamTextDeltas(args) {
+  yield* withStreamStartRetry(() => geminiStreamTextDeltasImpl(args), { abortSignal: args?.abortSignal });
+}
+
+// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发一次。
+async function* geminiChatStreamChunks(args) {
+  yield* withStreamStartRetry(() => geminiChatStreamChunksImpl(args), { abortSignal: args?.abortSignal });
 }
 
 module.exports = { geminiCompleteText, geminiStreamTextDeltas, geminiChatStreamChunks };

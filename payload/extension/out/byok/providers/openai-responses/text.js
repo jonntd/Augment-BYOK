@@ -11,6 +11,7 @@ const {
   throwIfOpenAiResponsesJsonError
 } = require("./json-util");
 const { fetchOpenAiResponsesWithFallbacks } = require("./fetch");
+const { withStreamStartRetry } = require("../stream-retry");
 
 async function openAiResponsesCompleteText({ baseUrl, apiKey, model, instructions, input, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
   const resp = await fetchOpenAiResponsesWithFallbacks({
@@ -59,7 +60,7 @@ async function openAiResponsesCompleteText({ baseUrl, apiKey, model, instruction
   throw new Error(`OpenAI(responses) 响应缺少可解析文本（output_types=${types || "n/a"}）`.trim());
 }
 
-async function* openAiResponsesStreamTextDeltas({ baseUrl, apiKey, model, instructions, input, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
+async function* openAiResponsesStreamTextDeltasImpl({ baseUrl, apiKey, model, instructions, input, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
   const resp = await fetchOpenAiResponsesWithFallbacks({
     baseUrl,
     apiKey,
@@ -125,6 +126,11 @@ async function* openAiResponsesStreamTextDeltas({ baseUrl, apiKey, model, instru
       `OpenAI(responses-stream) 未解析到任何 SSE delta（data_events=${sse.stats.dataEvents}, parsed_chunks=${sse.stats.parsedChunks}）；请检查 baseUrl 是否为 OpenAI SSE`.trim()
     );
   }
+}
+
+// 文本 delta 流入口（/completion 等）：同样的起步瞬态网络错误保护。
+async function* openAiResponsesStreamTextDeltas(args) {
+  yield* withStreamStartRetry(() => openAiResponsesStreamTextDeltasImpl(args), { abortSignal: args?.abortSignal });
 }
 
 module.exports = { openAiResponsesCompleteText, openAiResponsesStreamTextDeltas };

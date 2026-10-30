@@ -6,6 +6,7 @@ const { normalizeUsageInt, makeToolMetaGetter, assertSseResponse } = require("..
 const { extractErrorMessageFromJson } = require("../request-util");
 const { buildToolUseChunks, buildTokenUsageChunk, buildFinalChatChunk } = require("../chat-chunks-util");
 const { buildMinimalRetryRequestDefaults, postAnthropicWithFallbacks } = require("./request");
+const { withStreamStartRetry } = require("../stream-retry");
 const { stripAnthropicToolBlocksFromMessages, stripAnthropicImageBlocksFromMessages } = require("../../core/anthropic-blocks");
 const { extractTextFromAnthropicJson, emitAnthropicJsonAsAugmentChunks } = require("./json-util");
 const {
@@ -50,7 +51,7 @@ async function anthropicCompleteText({ baseUrl, apiKey, model, system, messages,
   throw new Error(`Anthropic 响应缺少可解析文本（content_types=${types || "n/a"}）`.trim());
 }
 
-async function* anthropicStreamTextDeltas({ baseUrl, apiKey, model, system, messages, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
+async function* anthropicStreamTextDeltasImpl({ baseUrl, apiKey, model, system, messages, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
   const minimalDefaults = buildMinimalRetryRequestDefaults(requestDefaults);
   const resp = await postAnthropicWithFallbacks({
     baseLabel: "Anthropic(stream)",
@@ -94,7 +95,7 @@ async function* anthropicStreamTextDeltas({ baseUrl, apiKey, model, system, mess
   }
 }
 
-async function* anthropicChatStreamChunks({ baseUrl, apiKey, model, system, messages, tools, timeoutMs, abortSignal, extraHeaders, requestDefaults, toolMetaByName, supportToolUseStart, nodeIdStart }) {
+async function* anthropicChatStreamChunksImpl({ baseUrl, apiKey, model, system, messages, tools, timeoutMs, abortSignal, extraHeaders, requestDefaults, toolMetaByName, supportToolUseStart, nodeIdStart }) {
   const minimalDefaults = buildMinimalRetryRequestDefaults(requestDefaults);
   const hasImageBlocks = hasAnthropicImageBlocks(messages);
   const noImageMessages = stripAnthropicImageBlocksFromMessages(messages);
@@ -283,6 +284,16 @@ async function* anthropicChatStreamChunks({ baseUrl, apiKey, model, system, mess
 
   const final = buildFinalChatChunk({ nodeId, stopReasonSeen, stopReason, sawToolUse, endedCleanly: sawMessageStop });
   yield final.chunk;
+}
+
+// 文本 delta 流入口（/completion 等）：同样的起步瞬态网络错误保护。
+async function* anthropicStreamTextDeltas(args) {
+  yield* withStreamStartRetry(() => anthropicStreamTextDeltasImpl(args), { abortSignal: args?.abortSignal });
+}
+
+// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发一次。
+async function* anthropicChatStreamChunks(args) {
+  yield* withStreamStartRetry(() => anthropicChatStreamChunksImpl(args), { abortSignal: args?.abortSignal });
 }
 
 module.exports = { anthropicCompleteText, anthropicStreamTextDeltas, anthropicChatStreamChunks };

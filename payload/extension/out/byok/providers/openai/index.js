@@ -16,6 +16,7 @@ const {
   fetchOpenAiChatCompletionResponseWithFallbackDefaults,
   postOpenAiChatStreamWithFallbacks,
 } = require("./chat-completions-util");
+const { withStreamStartRetry } = require("../stream-retry");
 const { extractTextFromChatCompletionJson, emitChatCompletionJsonAsAugmentChunks } = require("./chat-completions-json-util");
 
 async function openAiCompleteText({ baseUrl, apiKey, model, messages, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
@@ -40,7 +41,7 @@ async function openAiCompleteText({ baseUrl, apiKey, model, messages, timeoutMs,
   throw new Error("OpenAI 响应缺少可解析文本（choices[0].message.content / choices[0].text）");
 }
 
-async function* openAiStreamTextDeltas({ baseUrl, apiKey, model, messages, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
+async function* openAiStreamTextDeltasImpl({ baseUrl, apiKey, model, messages, timeoutMs, abortSignal, extraHeaders, requestDefaults }) {
   const resp = await fetchOpenAiChatCompletionResponseWithFallbackDefaults({
     baseUrl,
     apiKey,
@@ -105,7 +106,7 @@ function ensureToolCallRecord(toolCallsByIndex, index) {
   return toolCallsByIndex.get(idx);
 }
 
-async function* openAiChatStreamChunks({
+async function* openAiChatStreamChunksImpl({
   baseUrl,
   apiKey,
   model,
@@ -257,6 +258,16 @@ async function* openAiChatStreamChunks({
   const endedCleanly = Boolean(sse.stats.doneSeen) || stopReasonSeen === true;
   const final = buildFinalChatChunk({ nodeId, stopReasonSeen, stopReason, sawToolUse, endedCleanly });
   yield final.chunk;
+}
+
+// 文本 delta 流入口（/completion 等）：同样的起步瞬态网络错误保护。
+async function* openAiStreamTextDeltas(args) {
+  yield* withStreamStartRetry(() => openAiStreamTextDeltasImpl(args), { abortSignal: args?.abortSignal });
+}
+
+// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发一次。
+async function* openAiChatStreamChunks(args) {
+  yield* withStreamStartRetry(() => openAiChatStreamChunksImpl(args), { abortSignal: args?.abortSignal });
 }
 
 module.exports = { openAiCompleteText, openAiStreamTextDeltas, openAiChatStreamChunks };

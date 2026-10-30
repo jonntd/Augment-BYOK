@@ -16,9 +16,10 @@ const {
   emitOpenAiResponsesJsonAsAugmentChunks
 } = require("./json-util");
 const { fetchOpenAiResponsesWithFallbacks } = require("./fetch");
+const { withStreamStartRetry } = require("../stream-retry");
 const { rawResponseNode, thinkingNode, makeBackChatChunk } = require("../../core/augment-protocol");
 
-async function* openAiResponsesChatStreamChunks({
+async function* openAiResponsesChatStreamChunksImpl({
   baseUrl,
   apiKey,
   model,
@@ -327,6 +328,11 @@ async function* openAiResponsesChatStreamChunks({
       `OpenAI(responses-chat-stream) 未解析到任何上游 SSE 内容（data_events=${sse.stats.dataEvents}, parsed_chunks=${sse.stats.parsedChunks}）；请检查 baseUrl 是否为 OpenAI /responses SSE`
     );
   }
+}
+
+// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发一次。
+async function* openAiResponsesChatStreamChunks(args) {
+  yield* withStreamStartRetry(() => openAiResponsesChatStreamChunksImpl(args), { abortSignal: args?.abortSignal });
 }
 
 module.exports = { openAiResponsesChatStreamChunks };
