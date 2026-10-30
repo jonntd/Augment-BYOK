@@ -49,7 +49,11 @@ async function fetchModelsWithFallback({ urls, headers, timeoutMs, abortSignal, 
     const json = await resp.json().catch(() => null);
     const models = parseModelIds(json);
     // 上游 API 返回顺序不可靠，统一按模型 ID 升序输出，保证配置面板与模型选择器顺序稳定。
-    if (models.length) return models.sort();
+    // 数字感知序（localeCompare numeric）：跨命名方案混排时 "gpt-4.9" 应排在 "gpt-4.10" 之前；
+    // 纯码位序会把 4.10 排在 4.9 前面，可读性差。
+    // 到位排序（in-place）安全性：parseModelIds → normalizeStringList 每次返回新数组，
+    // 这里原地 sort 不会污染调用方数据；若未来 parseModelIds 改为返回缓存数组，需先复制再排序。
+    if (models.length) return models.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     throw new Error(`${label} 响应未包含可解析的 models 列表`);
   }
   throw new Error(`${label} 失败（404 或无可用结果），tried=${tried.length}`);
