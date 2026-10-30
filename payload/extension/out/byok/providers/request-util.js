@@ -2,7 +2,7 @@
 
 const { normalizeString } = require("../infra/util");
 const { debug } = require("../infra/log");
-const { createAbortError, safeFetch } = require("./http");
+const { createAbortError, safeFetch, VIA_PROXY_FLAG } = require("./http");
 
 const DEFAULT_RETRYABLE_HTTP_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
@@ -136,7 +136,11 @@ async function readHttpErrorDetail(resp, { maxChars } = {}) {
 async function makeUpstreamHttpError(resp, { label, maxChars } = {}) {
   const lab = normalizeString(label) || "HTTP";
   const detail = await readHttpErrorDetail(resp, { maxChars });
-  const err = new Error(`${lab} ${resp?.status ?? ""}: ${detail}`.trim());
+  // 请求走了本机代理时，5xx/空响应体往往来自代理本身而非上游，
+  // 在错误信息里直接给出排查方向，避免把代理故障误判为中转/上游故障。
+  const viaProxy = resp && typeof resp === "object" && resp[VIA_PROXY_FLAG] === true;
+  const proxyHint = viaProxy ? " （经系统代理转发；若持续失败请检查本机代理，或为该域名添加 DIRECT 直连规则）" : "";
+  const err = new Error(`${lab} ${resp?.status ?? ""}: ${detail}${proxyHint}`.trim());
   err.name = "UpstreamHttpError";
   if (resp && typeof resp === "object" && Number.isFinite(Number(resp.status))) err.status = resp.status;
   return err;

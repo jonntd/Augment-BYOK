@@ -91,6 +91,10 @@ function getProxyDispatcher() {
   }
 }
 
+// 请求经系统代理（HTTPS_PROXY / vscode http.proxy）转发时打到响应对象上的标记，
+// 供 makeUpstreamHttpError 生成 5xx 诊断提示。
+const VIA_PROXY_FLAG = "byokViaProxy";
+
 async function safeFetch(url, init, { timeoutMs, abortSignal, label } = {}) {
   if (typeof fetch !== "function") throw new Error("global fetch 不可用（需要 Node >= 18）");
   const { signal, cleanup, timedOut } = buildAbortSignal(timeoutMs, abortSignal);
@@ -105,7 +109,11 @@ async function safeFetch(url, init, { timeoutMs, abortSignal, label } = {}) {
   }
 
   try {
-    return await fetch(url, options);
+    const resp = await fetch(url, options);
+    if (options.dispatcher && resp && typeof resp === "object") {
+      try { resp[VIA_PROXY_FLAG] = true; } catch {}
+    }
+    return resp;
   } catch (err) {
     if (err && typeof err === "object" && err.name === "AbortError") throw err;
     if (timedOut()) throw createAbortError(`Timeout while fetching ${label || url}`);
@@ -116,4 +124,4 @@ async function safeFetch(url, init, { timeoutMs, abortSignal, label } = {}) {
   }
 }
 
-module.exports = { createAbortError, joinBaseUrl, safeFetch };
+module.exports = { createAbortError, joinBaseUrl, safeFetch, VIA_PROXY_FLAG };

@@ -35,6 +35,22 @@ test("makeUpstreamHttpError: sets name/status and includes label", async () => {
   assert.equal(err.name, "UpstreamHttpError");
   assert.equal(err.status, 429);
   assert.match(err.message, /^openai 429:/);
-  assert.match(err.message, /\(request_id=req_999\)$/);
+  assert.match(err.message, /\(request_id=req_999\)/);
+  assert.doesNotMatch(err.message, /经系统代理转发/);
+});
+
+test("makeUpstreamHttpError: appends proxy hint when response is flagged via proxy", async () => {
+  const resp = new Response("Bad Gateway", { status: 502 });
+  resp.byokViaProxy = true;
+  const err = await makeUpstreamHttpError(resp, { label: "Anthropic(chat-stream)", maxChars: 300 });
+  assert.match(err.message, /^Anthropic\(chat-stream\) 502: Bad Gateway/);
+  assert.match(err.message, /经系统代理转发/);
+  assert.match(err.message, /DIRECT/);
+});
+
+test("makeUpstreamHttpError: no proxy hint without flag", async () => {
+  const resp = new Response("Bad Gateway", { status: 502 });
+  const err = await makeUpstreamHttpError(resp, { label: "Anthropic(chat-stream)", maxChars: 300 });
+  assert.doesNotMatch(err.message, /经系统代理转发/);
 });
 
