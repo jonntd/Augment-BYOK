@@ -118,10 +118,40 @@ async function safeFetch(url, init, { timeoutMs, abortSignal, label } = {}) {
     if (err && typeof err === "object" && err.name === "AbortError") throw err;
     if (timedOut()) throw createAbortError(`Timeout while fetching ${label || url}`);
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(`${label || "fetch"} failed: ${msg}`);
+    // 保留原始 err 作为 cause：上层按 cause.code 区分瞬态/配置类网络错误（见 stream-retry.js）。
+    throw new Error(`${label || "fetch"} failed: ${msg}`, { cause: err });
   } finally {
     cleanup();
   }
 }
 
-module.exports = { createAbortError, joinBaseUrl, safeFetch, VIA_PROXY_FLAG };
+// 供连接级（request-util fetchWithRetry）与流级（stream-retry withStreamStartRetry）
+// 重试共用的可中断 sleep：等待窗口内收到 abort 立即以 AbortError 失败，
+// 不再把已取消的请求重发出去。
+async function sleepMs(ms, abortSignal) {
+  const delay = Number.isFinite(Number(ms)) && Number(ms) > 0 ? Math.floor(Number(ms)) : 0;
+  if (!delay) return;
+
+  if (abortSignal && abortSignal.aborted) throw createAbortError("Aborted");
+  await new Promise((resolve, reject) => {
+    const hasSignal = abortSignal && typeof abortSignal.addEventListener === "function";
+    const onAbort = () => {
+      clearTimeout(timer);
+      if (hasSignal) {
+        try { abortSignal.removeEventListener("abort", onAbort); } catch {}
+      }
+      reject(createAbortError("Aborted"));
+    };
+
+    const timer = setTimeout(() => {
+      if (hasSignal) {
+        try { abortSignal.removeEventListener("abort", onAbort); } catch {}
+      }
+      resolve();
+    }, delay);
+
+    if (hasSignal) abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+module.exports = { createAbortError, joinBaseUrl, safeFetch, sleepMs, VIA_PROXY_FLAG };

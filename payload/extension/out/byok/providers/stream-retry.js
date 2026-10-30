@@ -1,23 +1,52 @@
 "use strict";
 
 const { debug } = require("../infra/log");
+const { sleepMs } = require("./http");
 
 // 瞬态网络错误特征：SSE 流式读取中途被代理/上游掐断的常见报错形态。
 // terminated / premature close 来自 undici；ECONNRESET/EPIPE/socket hang up 来自底层 socket。
+// 注意 fetch failed 不在此列：它是 undici/safeFetch 对一切网络错误的总称
+// （DNS 解析失败、证书错误也在内），单独按 cause.code 细分（见下），避免配置类错误白打一轮重试。
 const TRANSIENT_NETWORK_ERROR_RE =
-  /\b(terminated|premature close|ECONNRESET|EPIPE|socket hang up|other side closed|fetch failed)\b/i;
+  /\b(terminated|premature close|ECONNRESET|EPIPE|socket hang up|other side closed)\b/i;
+
+// fetch failed 的这些 cause.code 属于“配置/环境问题”，重试不会成功：
+// ENOTFOUND = DNS 域名不存在；CERT_*/UNABLE_*/ERR_TLS_* = TLS 证书无效。
+const NON_TRANSIENT_FETCH_CAUSE_CODES = new Set([
+  "ENOTFOUND",
+  "CERT_HAS_EXPIRED",
+  "CERT_SIGNATURE_FAILURE",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "ERR_TLS_CERT_ALTNAME_INVALID"
+]);
+
+// 兜底：上层 rethrow 可能把 cause 拍平进 message（cause 链丢失时的配置类错误特征）。
+const NON_TRANSIENT_FETCH_MSG_RE = /\b(ENOTFOUND|certificate|self-signed)\b/i;
+
+function causeErrorCode(err) {
+  let cur = err;
+  for (let depth = 0; cur && typeof cur === "object" && depth < 3; depth += 1) {
+    if (typeof cur.code === "string" && cur.code) return cur.code;
+    cur = cur.cause;
+  }
+  return "";
+}
 
 function isTransientNetworkError(err) {
   if (!err || typeof err !== "object") return false;
   // 用户手动取消 / 请求超时 / 上游已定性的 HTTP 错误都不属于瞬态网络抖动
   if (err.name === "AbortError") return false;
   if (err.name === "UpstreamHttpError") return false;
-  const m = err instanceof Error ? err.message : String(err ?? "");
-  return TRANSIENT_NETWORK_ERROR_RE.test(String(m || ""));
-}
-
-function sleepMs(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  const m = String((err instanceof Error ? err.message : err) || "");
+  if (TRANSIENT_NETWORK_ERROR_RE.test(m)) return true;
+  if (!/\bfetch failed\b/i.test(m)) return false;
+  if (NON_TRANSIENT_FETCH_CAUSE_CODES.has(causeErrorCode(err.cause))) return false;
+  if (NON_TRANSIENT_FETCH_MSG_RE.test(m)) return false;
+  return true;
 }
 
 // 流式请求的“起步失败”重试：如果连接在吐出任何内容之前被瞬态网络错误打断
@@ -46,7 +75,8 @@ async function* withStreamStartRetry(factory, { maxRetries = 1, baseDelayMs = 30
       const waitMs = base * (attempt + 1);
       const msg = err instanceof Error ? err.message : String(err);
       debug(`[stream-retry] transient network error before any output (${msg}); retrying in ${waitMs}ms (attempt ${attempt + 1}/${retries + 1})`);
-      await sleepMs(waitMs);
+      // sleep 可被 abort 打断：等待窗口内用户取消 → 立即以 AbortError 失败，不重发请求。
+      await sleepMs(waitMs, abortSignal);
     }
   }
 }

@@ -3,7 +3,7 @@
 const { normalizeString } = require("../infra/util");
 const { debug } = require("../infra/log");
 const { redactText } = require("../infra/log-redact");
-const { createAbortError, safeFetch, VIA_PROXY_FLAG } = require("./http");
+const { createAbortError, safeFetch, sleepMs, VIA_PROXY_FLAG } = require("./http");
 
 const DEFAULT_RETRYABLE_HTTP_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 
@@ -40,32 +40,6 @@ function computeBackoffMs(retryIndex, { baseDelayMs, maxDelayMs } = {}) {
   const exp = Math.min(cap, base * 2 ** Math.max(0, Math.floor(retryIndex)));
   const jitter = exp * (0.2 * Math.random()); // 0~20%
   return Math.max(0, Math.round(exp + jitter));
-}
-
-async function sleepMs(ms, abortSignal) {
-  const delay = Number.isFinite(Number(ms)) && Number(ms) > 0 ? Math.floor(Number(ms)) : 0;
-  if (!delay) return;
-
-  if (abortSignal && abortSignal.aborted) throw createAbortError("Aborted");
-  await new Promise((resolve, reject) => {
-    const hasSignal = abortSignal && typeof abortSignal.addEventListener === "function";
-    const onAbort = () => {
-      clearTimeout(timer);
-      if (hasSignal) {
-        try { abortSignal.removeEventListener("abort", onAbort); } catch {}
-      }
-      reject(createAbortError("Aborted"));
-    };
-
-    const timer = setTimeout(() => {
-      if (hasSignal) {
-        try { abortSignal.removeEventListener("abort", onAbort); } catch {}
-      }
-      resolve();
-    }, delay);
-
-    if (hasSignal) abortSignal.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 function tryParseJson(text) {
