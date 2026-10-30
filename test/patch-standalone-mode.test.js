@@ -28,6 +28,22 @@ function fixtureExtensionJsNew() {
   ].join("\n");
 }
 
+// 0.905.0 real shapes: auth middleware AFr -> Cxr, token provider eU -> zv,
+// discovery PAt -> ZAt, and the init-fallback outer ident is single-char `e`.
+// (No "Reloading extension due to auth session change" string and no
+// `const X=300*1e3;...awaitQuiesced(X)?` shape anymore -> those two anchors
+// are silent no-ops on 0.905.0.)
+function fixtureExtensionJs0905() {
+  return [
+    `if(!await PS.awaitServerReady(6e4))throw new Error("gRPC server not ready");await KOr(e);const t=await zv().getToken(),r=await ZAt().retrieveClientDiscoveryTransportConfigs();`,
+    `async awaitInitialFoldersSynced(){for(;!this.initialFoldersSynced;)await cge(this._folderSyncedEmitter.event,this._pendingEventSubscriptions)}`,
+    `async findMissing(t,r){const n=await this.clientConfig.getConfig(),i=this.createRequestId(),a=[...t].sort();return await this.apiRetry.retryWithRetryAfter("find-missing",async()=>await this.callApi(i,n,"find-missing",{model:r,mem_object_names:a},wQe))}`,
+    `async findMissing(t){const r=this._configListener.config,n=this.createRequestId(),i=r.modelName,a=[...t].sort();return await this.apiRetry.retryWithRetryAfter("find-missing",async()=>await this.callApi(n,r,"find-missing",{model:i,mem_object_names:a},s=>this.toFindMissingResult(s)))}`,
+    `function Cxr(){const e=zv();return(t,r,n)=>{const i=t.header("Authorization"),a=Sxr(i);e.validateToken(a).then(s=>{`,
+    `e&&!e.ready&&(t.info(\`Extension did not fully initialize after \${s} — showing sign-in app as fallback\`),r.changeApp(a))`,
+  ].join("\n");
+}
+
 function assertStandalonePatches(out) {
   // gRPC transports must come from the local Express gRPC server (not an empty
   // list) so webview sidecar services (rules/guidelines) can connect.
@@ -55,6 +71,23 @@ test("patchStandaloneMode: bypasses init wait and findMissing indexing drain", (
 
 test("patchStandaloneMode: applies to newer upstream gRPC init / auth symbol names", () => {
   assertStandalonePatches(patchStandaloneMode(fixtureExtensionJsNew()));
+});
+
+test("patchStandaloneMode: applies to 0.905.0 real shapes (Cxr/zv auth, single-char init ident)", () => {
+  const out = patchStandaloneMode(fixtureExtensionJs0905());
+  // Anchors that still exist on 0.905.0 must all fire.
+  assert.ok(out.includes("BYOK GRPC LOCAL"));
+  assert.ok(out.includes("retrieveClientDiscoveryTransportConfigs().catch(()=>[])"));
+  // The auth middleware rename (AFr -> Cxr, eU -> zv) previously fell outside the
+  // (AFr|D4r)/(eU|$U) literal alternation and silently skipped the gRPC 401 bypass.
+  assert.ok(out.includes("/* BYOK GRPC AUTH BYPASS */"));
+  assert.ok(out.includes("false&&!e.ready&&(t.info(`Extension did not fully initialize after"));
+  assert.ok(out.includes("BYPASS INIT SYNC WAIT"));
+  assert.equal((out.match(/BYPASS FIND MISSING/g) || []).length, 2);
+  assert.equal(out.includes('retryWithRetryAfter("find-missing"'), false);
+  // Reload/300s anchors are silent no-ops on 0.905.0 shapes; must not corrupt output.
+  assert.equal(out.includes("BYPASS RELOAD"), false);
+  assert.equal(out.includes("BYPASS 300S WAIT"), false);
 });
 
 test("patchStandaloneMode: applies against cached upstream extension.js when present", () => {
