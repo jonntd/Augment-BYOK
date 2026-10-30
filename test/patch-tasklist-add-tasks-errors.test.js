@@ -23,12 +23,13 @@ function writeUtf8(filePath, content) {
   fs.writeFileSync(filePath, content, "utf8");
 }
 
-test("patchTasklistAddTasksErrors: reports failures in current ternary return bundle shape", () => {
+test("patchTasklistAddTasksErrors: reports failures in 0.905.0 early-return bundle shape", () => {
   withTempDir("augment-byok-task-errors-", (dir) => {
     const filePath = path.join(dir, "extension.js");
     const src = [
       `class AddTasksTool{`,
-      `async handleBatchCreation(e,t){const r=await this._taskManager.getOrCreateTaskListId(e);if(!r)return jt("No task list found. [TL005]");const n=await this._taskManager.getHydratedTask(r);if(!n)return jt(\`Task with UUID \${r} not found.\`);const i=[];for(const s of t)try{const o=await this.createSingleTaskFromInput(e,s);i.push({taskId:o.taskId,taskName:o.taskName,success:!0})}catch(o){const l=s.name;i.push({taskName:l||"unknown",success:!1,error:o instanceof Error?o.message:String(o)})}const a=await this._taskManager.getHydratedTask(r);return a?{...nn(jg.formatBulkUpdateResponse(qM(n,a))),plan:a}:jt("Failed to retrieve updated task tree.")}`,
+      // 对齐 0.905.0 真实产物 + 前置 sanitize 补丁注入后的状态（early-return + 中间 text 变量）
+      `async handleBatchCreation(e,t){const r=await this._taskManager.getOrCreateTaskListId(e);if(!r)return jt("No task list found. [TL005]");const n=await this._taskManager.getHydratedTask(r);if(!n)return jt(\`Task with UUID \${r} not found.\`);const i=[];for(const s of t)try{typeof s.parent_task_id==="string"&&s.parent_task_id.trim()===""&&delete s.parent_task_id;typeof s.after_task_id==="string"&&s.after_task_id.trim()===""&&delete s.after_task_id;const o=await this.createSingleTaskFromInput(e,s);i.push({taskId:o.taskId,taskName:o.taskName,success:!0})}catch(o){const l=s.name;i.push({taskName:l||"unknown",success:!1,error:o instanceof Error?o.message:String(o)})}const a=await this._taskManager.getHydratedTask(r);if(!a)return jt("Failed to retrieve updated task tree.");const c=jg.formatBulkUpdateResponse(qM(n,a));return{...nn(c),plan:a}}`,
       `}`
     ].join("\n");
     writeUtf8(filePath, src);

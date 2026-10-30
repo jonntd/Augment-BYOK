@@ -29,14 +29,18 @@ function patchWebviewTokenUsageAsset(filePath) {
     return { changed: false, reason: "already_patched" };
   }
 
-  // 锚点：assistant 消息气泡组件（nS）的挂载收尾。
+  // 锚点：assistant 消息气泡组件的挂载收尾。
   // 在该点注入一个自包含 IIFE，闭包捕获组件作用域内的 o（挂载点）与 s()（exchange getter）。
-  const anchor = /s\(\)&&s\(\)\.status===es\.failed&&\$\(I\)\}\),n\(o,m\),he\(\),a\(\)/g;
+  // o 与 s() 是注入 IIFE 的硬依赖，保持字面量；其余压缩标识符用 \w+ 通配，
+  // 避免上游发布因变量重命名导致 needle 失配（0.893→0.905 时 n(o,m) 变为 n(o,f)）。
+  const anchor = /s\(\)&&s\(\)\.status===\w+\.failed&&\$\(\w+\)\}\),n\(o,\w+\),(\w+)\(\),(\w+)\(\)/g;
   const injection = buildTokenUsageInjection();
 
   let out = replaceOnceRegex(original, anchor, (m) => {
     const raw = String(m[0] || "");
-    return raw.replace(/\),he\(\),a\(\)/, `),${injection},he(),a()`);
+    const tail = `${m[1]}(),${m[2]}()`;
+    if (!raw.endsWith(tail)) throw new Error(`${PATCH_LABEL}: unexpected anchor tail: ${raw}`);
+    return `${raw.slice(0, raw.length - tail.length)}${injection},${tail}`;
   }, PATCH_LABEL);
 
   const saved = savePatchText(filePath, out, { marker: TOKEN_USAGE_PATCH_MARKER });

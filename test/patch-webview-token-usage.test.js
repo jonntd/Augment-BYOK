@@ -26,8 +26,25 @@ function readUtf8(filePath) {
 }
 
 // 模拟上游混淆产物：包含 assistant 消息气泡组件特征（c-aug-msg__footer + $exchange + structured_output_nodes）
-// 以及 nS 组件的挂载收尾锚点。
-function makeFixtureSrc() {
+// 以及 nS 组件的挂载收尾锚点。variant=legacy 对齐 0.893.0 压缩名（n(o,m),he(),a()）；
+// variant=upstream905 对齐 0.905.0 压缩名（n(o,f)）并额外改名尾部调用，验证 needle 通配兼容性。
+function makeFixtureSrc(variant) {
+  if (variant === "upstream905") {
+    return [
+      `var tS=C('<div class="c-aug-msg__footer hidden-when-empty svelte-18qub4q"><!> <!></div>'),sS=C("<!> <!>",1);`,
+      `function nS(o,e){ve(e,!0);const s=()=>te(t(i),"$exchange",r),[r,a]=De();var m=sS(),p=D(m),_=$=>{};`,
+      `var y=A=>{};O(p,$=>{te(t(v),"$showFooter",r)&&$(_)});var b=T(p,2),I=$=>{};`,
+      `D(m,$=>{s()&&s().status===es.failed&&$(I)}),n(o,f),he(),a()}`
+    ].join("\n");
+  }
+  if (variant === "renamed-tail") {
+    return [
+      `var tS=C('<div class="c-aug-msg__footer hidden-when-empty svelte-18qub4q"><!> <!></div>'),sS=C("<!> <!>",1);`,
+      `function nS(o,e){ve(e,!0);const s=()=>te(t(i),"$exchange",r),[r,a]=De();var m=sS(),p=D(m),_=$=>{};`,
+      `var y=A=>{};O(p,$=>{te(t(v),"$showFooter",r)&&$(_)});var b=T(p,2),I=$=>{};`,
+      `D(m,$=>{s()&&s().status===es.failed&&$(I)}),n(o,q),pe(),u()}`
+    ].join("\n");
+  }
   return [
     `var tS=C('<div class="c-aug-msg__footer hidden-when-empty svelte-18qub4q"><!> <!></div>'),sS=C("<!> <!>",1);`,
     `function nS(o,e){ve(e,!0);const s=()=>te(t(i),"$exchange",r),[r,a]=De();var m=sS(),p=D(m),_=$=>{};`,
@@ -56,6 +73,41 @@ test("patchWebviewTokenUsage: injects token usage display into assistant message
     assert.ok(out.includes("pct"), "percentage helper missing");
     assert.ok(out.includes('"缓存读 "+cr+"%"'), "cache read percentage display missing");
     assert.ok(out.includes('"缓存写 "+cw+"%"'), "cache creation percentage display missing");
+  });
+});
+
+test("patchWebviewTokenUsage: patches 0.905.0-style minified variant (n(o,f))", () => {
+  withTempDir("augment-byok-webview-tu-", (dir) => {
+    const extDir = path.join(dir, "extension");
+    const assetsDir = path.join(extDir, "common-webviews", "assets");
+    const filePath = path.join(assetsDir, "main-panel-test.js");
+
+    writeUtf8(filePath, makeFixtureSrc("upstream905") + "\n");
+
+    const result = patchWebviewTokenUsage(extDir);
+    assert.equal(result.changed, true);
+
+    const out = readUtf8(filePath);
+    assert.ok(out.includes(TOKEN_USAGE_PATCH_MARKER), "marker missing");
+    assert.ok(out.includes('data-byok-token-usage'), "DOM injection missing");
+    assert.ok(out.includes(",he(),a()"), "anchor tail must be preserved verbatim");
+  });
+});
+
+test("patchWebviewTokenUsage: patches variant with renamed tail calls", () => {
+  withTempDir("augment-byok-webview-tu-", (dir) => {
+    const extDir = path.join(dir, "extension");
+    const assetsDir = path.join(extDir, "common-webviews", "assets");
+    const filePath = path.join(assetsDir, "main-panel-test.js");
+
+    writeUtf8(filePath, makeFixtureSrc("renamed-tail") + "\n");
+
+    const result = patchWebviewTokenUsage(extDir);
+    assert.equal(result.changed, true);
+
+    const out = readUtf8(filePath);
+    assert.ok(out.includes(TOKEN_USAGE_PATCH_MARKER), "marker missing");
+    assert.ok(out.includes(",pe(),u()"), "renamed anchor tail must be preserved verbatim");
   });
 });
 
