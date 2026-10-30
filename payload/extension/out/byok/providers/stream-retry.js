@@ -23,6 +23,9 @@ function sleepMs(ms) {
 // 流式请求的“起步失败”重试：如果连接在吐出任何内容之前被瞬态网络错误打断
 // （代理抖动、keep-alive 复用被对端关闭等），透明地重发整个请求。
 // 已输出过内容则绝不重试——重发会导致重复输出，只能把错误抛给 guard 层。
+// 重试次数语义：maxRetries=1 指“整个 fetch 循环”最多重发 1 次（不是单次 fetch）；
+// 与连接级重试（request-util.js fetchWithRetry，maxAttempts 默认 3）叠加时，
+// 持续瞬态故障的最坏连接尝试次数 = 2 × maxAttempts（默认 6）。
 async function* withStreamStartRetry(factory, { maxRetries = 1, baseDelayMs = 300, abortSignal } = {}) {
   const retries = Number.isFinite(Number(maxRetries)) && Number(maxRetries) >= 0 ? Math.floor(Number(maxRetries)) : 1;
   const base = Number.isFinite(Number(baseDelayMs)) && Number(baseDelayMs) >= 0 ? Number(baseDelayMs) : 300;

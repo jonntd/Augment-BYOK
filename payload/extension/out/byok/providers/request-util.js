@@ -2,6 +2,7 @@
 
 const { normalizeString } = require("../infra/util");
 const { debug } = require("../infra/log");
+const { redactText } = require("../infra/log-redact");
 const { createAbortError, safeFetch, VIA_PROXY_FLAG } = require("./http");
 
 const DEFAULT_RETRYABLE_HTTP_STATUSES = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
@@ -124,13 +125,19 @@ function previewText(raw, maxChars) {
 }
 
 async function readHttpErrorDetail(resp, { maxChars } = {}) {
+  // 上游错误体可能回显请求头/URL（含 apiKey/token/authorization）；错误消息会直出 webview
+  // 错误提示，不经过日志层脱敏。这里先对原始 body 套 redactText（与 infra/log.js 同一规则表），
+  // 再做 JSON 结构化提取/预览。先脱敏后拼接的原因：如果对拼好的 "type: message" 出口套
+  // redactText，行内赋值规则会把 `authentication_error: invalid API key` 这类良性形态
+  // 误判成敏感 key:value 整段打码；先在 JSON 原文上脱敏则只命中真实回显的 secret。
   const raw = await readErrorBodyText(resp);
-  const json = tryParseJson(raw);
+  const safe = redactText(raw);
+  const json = tryParseJson(safe);
   const structured = extractErrorMessageFromJson(json);
-  const preview = previewText(raw, maxChars);
-  const detail = normalizeString(structured) || normalizeString(preview) || "<empty body>";
+  const preview = previewText(safe, maxChars);
+  const plain = normalizeString(structured) || normalizeString(preview) || "<empty body>";
   const requestId = getRequestId(resp);
-  return requestId ? `${detail} (request_id=${requestId})` : detail;
+  return requestId ? `${plain} (request_id=${requestId})` : plain;
 }
 
 async function makeUpstreamHttpError(resp, { label, maxChars } = {}) {
@@ -147,6 +154,11 @@ async function makeUpstreamHttpError(resp, { label, maxChars } = {}) {
 }
 
 async function fetchWithRetry(url, init, { timeoutMs, abortSignal, label, maxAttempts, retryableStatuses, baseDelayMs, maxDelayMs } = {}) {
+  // 重试次数语义：maxAttempts 是“总尝试次数”（含首次请求），默认 3 = 1 次原始请求 + 最多 2 次重试。
+  // 它与流级起步重试（stream-retry.js withStreamStartRetry，maxRetries=1）是两层独立机制：
+  // 本层在单次 fetch 循环内重试；流级只覆盖“未输出任何内容前的瞬态网络错误”，会把整个
+  // fetch 循环再跑一遍，因此持续瞬态故障的最坏连接尝试次数 = 2 × maxAttempts（默认 6）。
+  // 调参时两层要一起看，不要只改其一。
   const attempts = Number.isFinite(Number(maxAttempts)) && Number(maxAttempts) > 0 ? Math.floor(Number(maxAttempts)) : 3;
   const retryStatuses = retryableStatuses instanceof Set ? retryableStatuses : DEFAULT_RETRYABLE_HTTP_STATUSES;
   const lab = normalizeString(label) || "fetch";
@@ -163,7 +175,7 @@ async function fetchWithRetry(url, init, { timeoutMs, abortSignal, label, maxAtt
       const retryAfter = parseRetryAfterMs(resp);
       const backoff = computeBackoffMs(attempt, { baseDelayMs, maxDelayMs });
       const waitMs = retryAfter != null ? Math.max(retryAfter, backoff) : backoff;
-      debug(`${lab} HTTP ${resp.status}: retrying after ${waitMs}ms (attempt ${attemptNo}/${attempts})`);
+      debug(`${lab} HTTP ${resp.status}: attempt ${attemptNo}/${attempts} failed, retrying after ${waitMs}ms`);
       try { await resp.text(); } catch {}
       await sleepMs(waitMs, abortSignal);
       continue;
@@ -175,7 +187,7 @@ async function fetchWithRetry(url, init, { timeoutMs, abortSignal, label, maxAtt
 
       const backoff = computeBackoffMs(attempt, { baseDelayMs, maxDelayMs });
       const msg = err instanceof Error ? err.message : String(err);
-      debug(`${lab} failed: ${msg}; retrying after ${backoff}ms (attempt ${attemptNo}/${attempts})`);
+      debug(`${lab} attempt ${attemptNo}/${attempts} failed: ${msg}; retrying after ${backoff}ms`);
       await sleepMs(backoff, abortSignal);
     }
   }

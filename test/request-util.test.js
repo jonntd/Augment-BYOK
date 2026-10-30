@@ -29,6 +29,21 @@ test("readHttpErrorDetail: prefers structured message + request id", async () =>
   assert.equal(detail, "invalid_request_error/foo: bad (request_id=req_123)");
 });
 
+test("readHttpErrorDetail: redacts api keys echoed back in structured error message", async () => {
+  const body = JSON.stringify({ error: { message: "Invalid API key: sk-abcdefghijklmnopqrst provided" } });
+  const resp = new Response(body, { status: 401 });
+  const detail = await readHttpErrorDetail(resp, { maxChars: 300 });
+  assert.ok(!detail.includes("sk-abcdefghijklmnopqrst"), "raw api key must not leak into error detail");
+  assert.ok(detail.includes("sk-***"), "api key should be redacted");
+});
+
+test("readHttpErrorDetail: redacts Authorization header echoed back in raw error body", async () => {
+  const resp = new Response("upstream echo: Authorization: Bearer abcdefgh12345678", { status: 500 });
+  const detail = await readHttpErrorDetail(resp, { maxChars: 300 });
+  assert.ok(!detail.includes("abcdefgh12345678"), "raw bearer token must not leak into error detail");
+  assert.ok(detail.includes("Bearer ***"), "bearer token should be redacted");
+});
+
 test("makeUpstreamHttpError: sets name/status and includes label", async () => {
   const resp = new Response("rate limited", { status: 429, headers: { "request-id": "req_999" } });
   const err = await makeUpstreamHttpError(resp, { label: "openai", maxChars: 50 });
