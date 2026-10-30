@@ -24,7 +24,7 @@
 - **不要把这些路径误判为“自动生成不可改”**：
   - `payload/extension/out/byok/**` 虽然路径里有 `out`，但它是**仓库提交的源代码 overlay**，应在这里改
 - `config.example.json` 只是示例，不是配置契约源头；配置契约以 `README.md` + `payload/extension/out/byok/config/**` 为准。
-- 当前上游锁定在 `upstream.lock.json`，快照版本当前是 `0.871.0`；**不要手改 lock 文件内容**，通过 `npm run upstream:analyze` / `npm run build:vsix` 让脚本更新。
+- 当前上游锁定在 `upstream.lock.json`，快照版本当前是 `0.905.0`（2026-10-31 起；此前为 0.871.0，见提交 `94a2057`）；**不要手改 lock 文件内容**，通过 `npm run upstream:analyze` / `npm run build:vsix` 让脚本更新。
 
 ## Commands
 
