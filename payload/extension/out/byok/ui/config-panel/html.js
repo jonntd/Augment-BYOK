@@ -25,6 +25,10 @@ function renderConfigPanelHtml({ vscode, webview, ctx, init }) {
     webview.asWebviewUri(vscode.Uri.joinPath(ctx.extensionUri, "out", "byok", "ui", "config-panel", "webview", "core.js")) + `?v=${cacheBust}`;
   const webviewHandlersUri =
     webview.asWebviewUri(vscode.Uri.joinPath(ctx.extensionUri, "out", "byok", "ui", "config-panel", "webview", "handlers.js")) + `?v=${cacheBust}`;
+  const webviewHandlersMessagesUri =
+    webview.asWebviewUri(vscode.Uri.joinPath(ctx.extensionUri, "out", "byok", "ui", "config-panel", "webview", "handlers-messages.js")) + `?v=${cacheBust}`;
+  const webviewHandlersFormsUri =
+    webview.asWebviewUri(vscode.Uri.joinPath(ctx.extensionUri, "out", "byok", "ui", "config-panel", "webview", "handlers-forms.js")) + `?v=${cacheBust}`;
   const mainUri =
     webview.asWebviewUri(vscode.Uri.joinPath(ctx.extensionUri, "out", "byok", "ui", "config-panel", "webview", "main.js")) + `?v=${cacheBust}`;
   const styleUri =
@@ -59,7 +63,9 @@ function renderConfigPanelHtml({ vscode, webview, ctx, init }) {
   <script src="${renderAppUri}"></script>
   <script src="${webviewDomUri}"></script>
   <script src="${webviewCoreUri}"></script>
+  <script src="${webviewHandlersMessagesUri}"></script>
   <script src="${webviewHandlersUri}"></script>
+  <script src="${webviewHandlersFormsUri}"></script>
   <script src="${mainUri}"></script>
 </body>
 </html>`;

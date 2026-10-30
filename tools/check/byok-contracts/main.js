@@ -206,6 +206,8 @@ function main(argv = process.argv) {
     "out/byok/ui/config-panel/webview/dom.js",
     "out/byok/ui/config-panel/webview/core.js",
     "out/byok/ui/config-panel/webview/handlers.js",
+    "out/byok/ui/config-panel/webview/handlers-messages.js",
+    "out/byok/ui/config-panel/webview/handlers-forms.js",
     "out/byok/ui/config-panel/webview/main.js"
   ];
   for (const rel of requiredRelFiles) assertFileExists(extensionDir, rel);
