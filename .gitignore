@@ -11,3 +11,6 @@ vscode.log
 
 # ReCode local database
 .recode
+
+# macOS
+.DS_Store
