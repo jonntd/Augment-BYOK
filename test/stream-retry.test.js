@@ -106,6 +106,17 @@ test("withStreamStartRetry: gives up after maxRetries exhausted", async () => {
   assert.equal(attempts, 3);
 });
 
+test("withStreamStartRetry: default gives two retries (3 attempts total) on persistent start failure", async () => {
+  let attempts = 0;
+  async function* factory() {
+    attempts += 1;
+    throw new Error("terminated");
+  }
+
+  await assert.rejects(() => collect(withStreamStartRetry(factory, { baseDelayMs: 1 })), /terminated/);
+  assert.equal(attempts, 3);
+});
+
 test("withStreamStartRetry: respects caller abort signal between attempts", async () => {
   let attempts = 0;
   async function* factory() {

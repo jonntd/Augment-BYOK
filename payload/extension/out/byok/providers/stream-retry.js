@@ -1,6 +1,6 @@
 "use strict";
 
-const { debug } = require("../infra/log");
+const { debug, warn } = require("../infra/log");
 const { sleepMs } = require("./http");
 
 // 瞬态网络错误特征：SSE 流式读取中途被代理/上游掐断的常见报错形态。
@@ -52,11 +52,12 @@ function isTransientNetworkError(err) {
 // 流式请求的“起步失败”重试：如果连接在吐出任何内容之前被瞬态网络错误打断
 // （代理抖动、keep-alive 复用被对端关闭等），透明地重发整个请求。
 // 已输出过内容则绝不重试——重发会导致重复输出，只能把错误抛给 guard 层。
-// 重试次数语义：maxRetries=1 指“整个 fetch 循环”最多重发 1 次（不是单次 fetch）；
+// 重试次数语义：maxRetries 指“整个 fetch 循环”最多重发 N 次（不是单次 fetch）；
+// 默认 2 次——中继/代理对起步 SSE 的掐断常有瞬时性，单次重试实测不够。
 // 与连接级重试（request-util.js fetchWithRetry，maxAttempts 默认 3）叠加时，
-// 持续瞬态故障的最坏连接尝试次数 = 2 × maxAttempts（默认 6）。
-async function* withStreamStartRetry(factory, { maxRetries = 1, baseDelayMs = 300, abortSignal } = {}) {
-  const retries = Number.isFinite(Number(maxRetries)) && Number(maxRetries) >= 0 ? Math.floor(Number(maxRetries)) : 1;
+// 持续瞬态故障的最坏连接尝试次数 = 3 × maxAttempts（默认 9）。
+async function* withStreamStartRetry(factory, { maxRetries = 2, baseDelayMs = 300, abortSignal } = {}) {
+  const retries = Number.isFinite(Number(maxRetries)) && Number(maxRetries) >= 0 ? Math.floor(Number(maxRetries)) : 2;
   const base = Number.isFinite(Number(baseDelayMs)) && Number(baseDelayMs) >= 0 ? Number(baseDelayMs) : 300;
 
   for (let attempt = 0; ; attempt++) {
@@ -71,9 +72,14 @@ async function* withStreamStartRetry(factory, { maxRetries = 1, baseDelayMs = 30
       if (emitted) throw err;
       if (abortSignal && abortSignal.aborted) throw err;
       if (!isTransientNetworkError(err)) throw err;
-      if (attempt >= retries) throw err;
-      const waitMs = base * (attempt + 1);
       const msg = err instanceof Error ? err.message : String(err);
+      if (attempt >= retries) {
+        // 放弃重试时用 warn 级别留痕（debug 受 AUGMENT_BYOK_DEBUG 门控，默认不可见），
+        // 让 capture:logs 能区分“起步重试耗尽”与“输出中途被掐”（后者无此日志）。
+        warn(`[stream-retry] stream start failed after ${attempt + 1} attempt(s): ${msg}`);
+        throw err;
+      }
+      const waitMs = base * (attempt + 1);
       debug(`[stream-retry] transient network error before any output (${msg}); retrying in ${waitMs}ms (attempt ${attempt + 1}/${retries + 1})`);
       // sleep 可被 abort 打断：等待窗口内用户取消 → 立即以 AbortError 失败，不重发请求。
       await sleepMs(waitMs, abortSignal);

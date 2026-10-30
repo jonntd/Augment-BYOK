@@ -243,7 +243,7 @@ async function* geminiStreamTextDeltas(args) {
   yield* withStreamStartRetry(() => geminiStreamTextDeltasImpl(args), { abortSignal: args?.abortSignal });
 }
 
-// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发一次。
+// /chat-stream 入口：起步阶段被瞬态网络错误打断时（未输出任何内容）透明重发，默认最多 2 次。
 async function* geminiChatStreamChunks(args) {
   yield* withStreamStartRetry(() => geminiChatStreamChunksImpl(args), { abortSignal: args?.abortSignal });
 }
