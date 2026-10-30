@@ -156,6 +156,8 @@ function main(argv = process.argv) {
     "out/byok/core/augment-node-format.js",
     "out/byok/core/tool-pairing/index.js",
     "out/byok/core/augment-history-summary/index.js",
+    "out/byok/core/augment-history-summary/summary-node.js",
+    "out/byok/core/augment-history-summary/emergency-compaction.js",
     "out/byok/core/augment-history-summary/abridged.js",
     "out/byok/core/augment-history-summary/cache.js",
     "out/byok/core/augment-history-summary/provider-dispatch.js",
