@@ -51,7 +51,19 @@ esbuild scope-hoist 主体（`extension/out/extension.js` 反编译后）中还�
 2. 常规验证链：patch 定向测试 38/38、`check:fast` 401/401、`npm run check` 全绿。
 - 结论：0.871.0 → 0.905.0 升级平滑（lock 已在 `94a2057` 落定，产物 `dist/augment.vscode-augment.0.905.0.byok.vsix` 已含全部 10 个 extension.js marker + 8 个 `__byok_upstream` 注入点 + webview cache-bust 重命名）。
 
-## 六、还原方法学与工程教训（供下次升级复用）
+## 六、符号规范命名（证据驱动）
+
+还原产物（本地 `.cache/rea-recovered/`）在反编译基础上做了两层**证据驱动**命名，产物语法均校验通过：
+
+1. **拆分模块文件名**（`extension-modules-named/`，2331 个）：内容签名识别（如 `disallowed_STD3_valid`→`idna-uts46-table.js`、`self.UTIF`→`utif-tiff-decoder.js`、`third_party_override`→`augment-chat-request-builder.js`），35 个获得内容名，其余保留工厂变量名；证据逐条记录于 `RENAME-MANIFEST.json`。
+2. **主体符号名**（`entry-named/entry.named.js`，基于 `extension-core-inspect/entry.js`）：从类成员 logger 前缀（`_logger = Wt("AuthSessionStore")`）与 `static commandID` 提取身份，token 级替换（跳过属性访问 `.`/`?.` 与属性键 `:` 位置，绝不触碰字符串/正则/模板字面量）。**112/1315 个类**获得证据名（`Up_*` 前缀标记推断命名；如 `Up_AuthSessionStore`、`Up_OAuthFlow`、`Up_AnalyticsManager`、`N2e→Up_AugmentExtension`），logger 实例命名 `log_*`（工厂名从类级证据自校准）。全部映射（原符号 → 规范名 → 证据行号）见 `SYMBOL-MAP.md` / `SYMBOL-MAP.json`。
+
+命名纪律（诚实边界）：
+- 只重命名**有内容证据**的符号；logger 工厂名（`Wt`/`It`）从类级证据自校准，不做猜测式扩充。
+- token 级统一替换对被遮蔽的同名局部变量同样生效（语义保持，但会把无关局部绑定改成相同新名）——这是无作用域分析替换的已知特性，已记录。
+- 语义验证边界：`node --check` 语法级 + 抽样人工核对；未做运行时等价性验证（与 wakaru 产物同一免责声明）。
+
+## 七、还原方法学与工程教训（供下次升级复用）
 
 - **大单体边界**：esbuild 把 ESM 模块 scope-hoist 压平后，压平部分（0.905.0 约 3.6MB / 5809 条顶层语句）静态不可再分，只能以可读单文件 + 符号索引（`entry-hoisted.symbols.txt`：460 class + 3893 function）导航；`te`/`ee`（`__commonJS`/`__esm`）注册的 2331 个模块可完整拆出（覆盖 55.4%）。
 - **REA 单源语义分析上限**：≥8MB 单文件在 per-source 600s deadline 内无法完成 semantic 阶段；拆成小模块后即可完整建图（migration-engine 树 3955 模块全密封为证）。
