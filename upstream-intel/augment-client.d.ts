@@ -90,7 +90,10 @@ export interface CallApiArgs {
   arg7?: unknown;
   /** arguments[8] — abort signal. */
   arg8?: AbortSignal;
-  /** arguments[9] — retry flag (defaults false in all three classes). */
+  /** arguments[9] — sanitizeStrings flag, forwarded as the 3rd arg of the JSON
+   *  serializer (`yte(i, logger, u)`), which repairs split/lone surrogate pairs
+   *  when true (defaults false in the class signatures). NOT a retry flag and NOT
+   *  a debug flag — the logger always logs surrogate issues via t.debug. */
   arg9?: boolean;
   /** arguments[10] — upstream API token override (shim passes this through). */
   arg10?: string;
