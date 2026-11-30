@@ -1,7 +1,7 @@
 {
   "upstream": {
-    "version": "0.905.0",
+    "version": "0.906.0",
     "url": "https://marketplace.visualstudio.com/_apis/public/gallery/publishers/augment/vsextensions/vscode-augment/latest/vspackage",
-    "sha256": "336a87f9935217762d79f1942bc0e28ee5e7deede1d8fc8a7d03467a4216945d"
+    "sha256": "27320caec8430b977153fe2a9f4020971f7e958d120b419fe8bb6f9e8743784e"
   }
 }
